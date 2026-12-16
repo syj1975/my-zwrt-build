@@ -1,53 +1,93 @@
 name: Build ZWRT
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 18 * * 0'   # 每周一 02:00 北京时间
 permissions:
   contents: write
+concurrency:
+  group: build-zwrt
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
+      - name: Check upstream commit
+        id: check
+        run: |
+          SHA=$(git ls-remote https://github.com/fxfall/ZWRT.git refs/heads/next | cut -c1-7)
+          echo "上游 next 分支当前提交：$SHA"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          if git ls-remote --tags https://github.com/${{ github.repository }}.git | grep -q -- "-${SHA}$"; then
+            echo "该提交已有构建产物，跳过本次编译"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "发现新的上游提交，开始编译"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.check.outputs.skip != 'true'
+
       - name: Free disk space
+        if: steps.check.outputs.skip != 'true'
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
           df -h
+
       - name: Install dependencies
+        if: steps.check.outputs.skip != 'true'
         run: |
           sudo apt-get update -y
           sudo apt-get install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler file flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev libtool libyaml-dev lld llvm ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply python3-docutils python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo time uglifyjs upx-ucl unzip wget xmlto xsltproc xxd zlib1g-dev zstd
+
       - name: Clone ZWRT
+        if: steps.check.outputs.skip != 'true'
         id: zwrt
         run: |
           git clone --depth=1 -b next https://github.com/fxfall/ZWRT.git zwrt
           SHA=$(git -C zwrt rev-parse --short HEAD)
           echo "tag=zwrt-$(TZ='Asia/Shanghai' date +'%Y%m%d')-${SHA}" >> "$GITHUB_OUTPUT"
+
       - name: Feeds
+        if: steps.check.outputs.skip != 'true'
         working-directory: zwrt
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+
       - name: Configure
+        if: steps.check.outputs.skip != 'true'
         run: |
           cp configs/my.config zwrt/.config
           cd zwrt && make defconfig
+
       - name: Download sources
+        if: steps.check.outputs.skip != 'true'
         working-directory: zwrt
         run: make download -j$(nproc)
+
       - name: Build firmware
+        if: steps.check.outputs.skip != 'true'
         working-directory: zwrt
         run: make -j$(nproc) || make -j1 V=s
+
       - name: Collect artifacts
+        if: steps.check.outputs.skip != 'true'
         run: |
           mkdir -p release
           find zwrt/bin/targets/zte/zx279133 -maxdepth 1 -type f -exec cp -v {} release/ \;
           ls -lh release/
+
       - uses: actions/upload-artifact@v4
+        if: steps.check.outputs.skip != 'true'
         with:
           name: zwrt-f7615uv3b
           path: release/*
+
       - uses: softprops/action-gh-release@v2
+        if: steps.check.outputs.skip != 'true'
         with:
           tag_name: ${{ steps.zwrt.outputs.tag }}
           files: release/*
