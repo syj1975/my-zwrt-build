@@ -40,7 +40,8 @@ jobs:
         if: steps.check.outputs.skip != 'true'
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler file flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev libtool libyaml-dev lld llvm ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply python3-docutils python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo time uglifyjs upx-ucl unzip wget xmlto xsltproc xxd zlib1g-dev zstd
+          # dwarves 提供 pahole，KERNEL_DEBUG_INFO_BTF 需要它；bpftool 用 kernel 自带
+          sudo apt-get install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler dwarves file flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev libtool libyaml-dev lld llvm ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply python3-docutils python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo time uglifyjs upx-ucl unzip wget xmlto xsltproc xxd zlib1g-dev zstd
 
       - name: Clone ZWRT
         if: steps.check.outputs.skip != 'true'
@@ -63,6 +64,23 @@ jobs:
           cp configs/my.config zwrt/.config
           cd zwrt && make defconfig
 
+      # 关键：defconfig 会静默丢弃依赖不满足的 =m 包，先把结果打出来，便于定位
+      - name: Report optional package selection
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          cd zwrt
+          echo "===== 可选包选中情况 ====="
+          for p in dae mcfast lxc liblxc luci-app-lxc luci-app-prism kmod-nft-socket kmod-nft-tproxy kmod-sched-bpf libbpf; do
+            line=$(grep -E "^CONFIG_PACKAGE_${p}=" .config || true)
+            if [ -z "$line" ]; then
+              echo "  [未选中] $p"
+            else
+              echo "  $line"
+            fi
+          done
+          echo "===== BPF 相关内核开关 ====="
+          grep -E "^CONFIG_KERNEL_(DEBUG_INFO|DEBUG_INFO_BTF|BPF_EVENTS)" .config || echo "  (无)"
+
       - name: Download sources
         if: steps.check.outputs.skip != 'true'
         working-directory: zwrt
@@ -73,11 +91,32 @@ jobs:
         working-directory: zwrt
         run: make -j$(nproc) || make -j1 V=s
 
+      # 单独重编没出产物的包，日志一起进 release，便于下一轮修
+      - name: Rebuild optional packages with logs
+        if: steps.check.outputs.skip != 'true'
+        continue-on-error: true
+        run: |
+          LOG="$GITHUB_WORKSPACE/opt-build.log"
+          : > "$LOG"
+          cd zwrt
+          for p in luci-app-prism kmod-nft-socket kmod-nft-tproxy dae mcfast luci-app-lxc; do
+            echo "========== $p ==========" >> "$LOG"
+            make package/$p/compile V=s -j1 >> "$LOG" 2>&1 || echo "[FAILED] $p" >> "$LOG"
+          done
+          tail -n 40 "$LOG"
+
       - name: Collect artifacts
         if: steps.check.outputs.skip != 'true'
         run: |
           mkdir -p release
-          find zwrt/bin/targets/zte/zx279133 -maxdepth 1 -type f -exec cp -v {} release/ \; && find zwrt/bin/packages -name '*.apk' -exec cp -v {} release/ \;
+          # 固件本体
+          find zwrt/bin/targets/zte/zx279133 -maxdepth 1 -type f -exec cp -v {} release/ \;
+          # 内核模块在 kmods 子目录，之前漏了，导致 luci-app-prism 缺 kmod-nft-socket / kmod-nft-tproxy
+          find zwrt/bin/targets/zte/zx279133/kmods -type f -name '*.apk' -exec cp -v {} release/ \; || true
+          # 用户态软件包
+          find zwrt/bin/packages -name '*.apk' -exec cp -v {} release/ \;
+          # 可选包编译日志
+          cp "$GITHUB_WORKSPACE/opt-build.log" release/opt-build.log 2>/dev/null || true
           ls -lh release/
 
       - uses: actions/upload-artifact@v4
