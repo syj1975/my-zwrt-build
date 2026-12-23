@@ -1,6 +1,10 @@
 name: Build ZWRT
 on:
   workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/build-zwrt.yml'
   schedule:
     - cron: '0 18 * * 0'   # 每周一 02:00 北京时间
 permissions:
@@ -51,73 +55,15 @@ jobs:
           SHA=$(git -C zwrt rev-parse --short HEAD)
           echo "tag=zwrt-$(TZ='Asia/Shanghai' date +'%Y%m%d')-${SHA}-mcv42" >> "$GITHUB_OUTPUT"
 
-      - name: Bind IPTV multicast GEM to the VLAN 42 unicast GEM
+      - name: Apply IPTV multicast GEM patch (VLAN 42)
         if: steps.check.outputs.skip != 'true'
         working-directory: zwrt
         run: |
-          python3 - <<'PY'
-          import io, sys
-          p = 'package/zte/zte-pon-tools/src/omci_flow.c'
-          s = io.open(p, encoding='utf-8').read()
-          if 'ZTE_PON_MCAST_BIND_VID' in s:
-              print('already patched')
-              sys.exit(0)
-          anchor = '#include <sys/stat.h>\n'
-          define = ('\n'
-                    '/* IPTV multicast service VLAN bound to an unnamed multicast GEM */\n'
-                    '#define ZTE_PON_MCAST_BIND_VID 42U\n')
-          if anchor not in s:
-              sys.exit('anchor not found')
-          s = s.replace(anchor, anchor + define, 1)
-          old = ('\t\t/* Priority 4: Unspecified MVLAN fallback (still enables XGMAC MC GEM CAM) */\n'
-                 '\t\tif (!emitted) {')
-          new = '''        /*
-         * A carrier OLT that keeps IPTV multicast on the service VLAN of its
-         * unicast traffic (IPTV PPPoE and the group stream both on VLAN 42)
-         * leaves the multicast IWTP without an MVLAN: ME 281 names no GEM
-         * (0xfffe), so the XGMAC DGEM CAM of the GEM that really carries the
-         * stream stays "unicast" (0x2) and the MAC drops every
-         * multicast/broadcast frame of that GEM before the CPU sees it.
-         * ZTE's own driver writes 0x3 for a multicast GEM.  Bind the unnamed
-         * placeholder to the unicast flow that serves
-         * ZTE_PON_MCAST_BIND_VID so that CAM entry flips to 0x3.
-         */
-        if (!emitted && (mc_iwtps[i].gem == 0xfffeU ||
-                         mc_iwtps[i].gem == 0xffffU)) {
-            uint32_t u;
-
-            for (u = 0; u < nflows; u++) {
-                struct zte_pon_flow bf;
-
-                if (out_flows[u].multicast || out_flows[u].gem_id == 0U ||
-                    out_flows[u].gem_id >= 0xfffeU)
-                    continue;
-                if (out_flows[u].uni_vid != ZTE_PON_MCAST_BIND_VID &&
-                    out_flows[u].ani_vid != ZTE_PON_MCAST_BIND_VID)
-                    continue;
-                bf = out_flows[u];
-                bf.multicast = 1U;
-                bf.uni_vid = ZTE_PON_MCAST_BIND_VID;
-                bf.ani_vid = ZTE_PON_MCAST_BIND_VID;
-                bf.vlan_act = ZTE_PON_VLAN_PASS;
-                bf.pbit_mask = 0xffU;
-                bf.aes_enable = 0;
-                add_resolved_flow(out_flows, &nflows, bf);
-                zte_pond_log_event(ctx, "datapath",
-                                   "Bound multicast GEM to unicast gem=%u vid=%u",
-                                   (unsigned int)bf.gem_id,
-                                   (unsigned int)ZTE_PON_MCAST_BIND_VID);
-                emitted = true;
-                break;
-            }
-        }\n        if (!emitted) {'''
-          if old not in s:
-              sys.exit('multicast fallback block not found')
-          s = s.replace(old, new, 1)
-          io.open(p, 'w', encoding='utf-8').write(s)
-          print('patched ' + p)
-          PY
-          grep -n "ZTE_PON_MCAST_BIND_VID" package/zte/zte-pon-tools/src/omci_flow.c
+          echo 'LS0tIGEvcGFja2FnZS96dGUvenRlLXBvbi10b29scy9zcmMvb21jaV9mbG93LmMKKysrIGIvcGFja2FnZS96dGUvenRlLXBvbi10b29scy9zcmMvb21jaV9mbG93LmMKQEAgLTksNiArOSw5IEBACiAjaW5jbHVkZSA8c3RyaW5nLmg+CiAjaW5jbHVkZSA8c3lzL3NvY2tldC5oPgogI2luY2x1ZGUgPHN5cy9zdGF0Lmg+CisKKy8qIElQVFYgbXVsdGljYXN0IHNlcnZpY2UgVkxBTiBib3VuZCB0byBhbiB1bm5hbWVkIG11bHRpY2FzdCBHRU0gKi8KKyNkZWZpbmUgWlRFX1BPTl9NQ0FTVF9CSU5EX1ZJRCA0MlUKIAogc3RhdGljIGlubGluZSB1aW50MTZfdCBmbG93X2JlMTYoY29uc3QgdWludDhfdCAqcCkKIHsKQEAgLTE5NTgsOCArMTk2MSw0NyBAQAogCQkJfQogCQl9CiAKLQkJLyogUHJpb3JpdHkgNDogVW5zcGVjaWZpZWQgTVZMQU4gZmFsbGJhY2sgKHN0aWxsIGVuYWJsZXMgWEdNQUMgTUMgR0VNIENBTSkgKi8KLQkJaWYgKCFlbWl0dGVkKSB7CisgICAgICAgIC8qCisgICAgICAgICAqIEEgY2FycmllciBPTFQgdGhhdCBrZWVwcyBJUFRWIG11bHRpY2FzdCBvbiB0aGUgc2VydmljZSBWTEFOIG9mIGl0cworICAgICAgICAgKiB1bmljYXN0IHRyYWZmaWMgKElQVFYgUFBQb0UgYW5kIHRoZSBncm91cCBzdHJlYW0gYm90aCBvbiBWTEFOIDQyKQorICAgICAgICAgKiBsZWF2ZXMgdGhlIG11bHRpY2FzdCBJV1RQIHdpdGhvdXQgYW4gTVZMQU46IE1FIDI4MSBuYW1lcyBubyBHRU0KKyAgICAgICAgICogKDB4ZmZmZSksIHNvIHRoZSBYR01BQyBER0VNIENBTSBvZiB0aGUgR0VNIHRoYXQgcmVhbGx5IGNhcnJpZXMgdGhlCisgICAgICAgICAqIHN0cmVhbSBzdGF5cyAidW5pY2FzdCIgKDB4MikgYW5kIHRoZSBNQUMgZHJvcHMgZXZlcnkKKyAgICAgICAgICogbXVsdGljYXN0L2Jyb2FkY2FzdCBmcmFtZSBvZiB0aGF0IEdFTSBiZWZvcmUgdGhlIENQVSBzZWVzIGl0LgorICAgICAgICAgKiBaVEUncyBvd24gZHJpdmVyIHdyaXRlcyAweDMgZm9yIGEgbXVsdGljYXN0IEdFTS4gIEJpbmQgdGhlIHVubmFtZWQKKyAgICAgICAgICogcGxhY2Vob2xkZXIgdG8gdGhlIHVuaWNhc3QgZmxvdyB0aGF0IHNlcnZlcworICAgICAgICAgKiBaVEVfUE9OX01DQVNUX0JJTkRfVklEIHNvIHRoYXQgQ0FNIGVudHJ5IGZsaXBzIHRvIDB4My4KKyAgICAgICAgICovCisgICAgICAgIGlmICghZW1pdHRlZCAmJiAobWNfaXd0cHNbaV0uZ2VtID09IDB4ZmZmZVUgfHwKKyAgICAgICAgICAgICAgIG1jX2l3dHBzW2ldLmdlbSA9PSAweGZmZmZVKSkgeworICB1aW50MzJfdCB1OworCisgIGZvciAodSA9IDA7IHUgPCBuZmxvd3M7IHUrKykgeworICAgICAgc3RydWN0IHp0ZV9wb25fZmxvdyBiZjsKKworICAgICAgaWYgKG91dF9mbG93c1t1XS5tdWx0aWNhc3QgfHwgb3V0X2Zsb3dzW3VdLmdlbV9pZCA9PSAwVSB8fAorICAgICAgICAgIG91dF9mbG93c1t1XS5nZW1faWQgPj0gMHhmZmZlVSkKKyAgICAgICAgICBjb250aW51ZTsKKyAgICAgIGlmIChvdXRfZmxvd3NbdV0udW5pX3ZpZCAhPSBaVEVfUE9OX01DQVNUX0JJTkRfVklEICYmCisgICAgICAgICAgb3V0X2Zsb3dzW3VdLmFuaV92aWQgIT0gWlRFX1BPTl9NQ0FTVF9CSU5EX1ZJRCkKKyAgICAgICAgICBjb250aW51ZTsKKyAgICAgIGJmID0gb3V0X2Zsb3dzW3VdOworICAgICAgYmYubXVsdGljYXN0ID0gMVU7CisgICAgICBiZi51bmlfdmlkID0gWlRFX1BPTl9NQ0FTVF9CSU5EX1ZJRDsKKyAgICAgIGJmLmFuaV92aWQgPSBaVEVfUE9OX01DQVNUX0JJTkRfVklEOworICAgICAgYmYudmxhbl9hY3QgPSBaVEVfUE9OX1ZMQU5fUEFTUzsKKyAgICAgIGJmLnBiaXRfbWFzayA9IDB4ZmZVOworICAgICAgYmYuYWVzX2VuYWJsZSA9IDA7CisgICAgICBhZGRfcmVzb2x2ZWRfZmxvdyhvdXRfZmxvd3MsICZuZmxvd3MsIGJmKTsKKyAgICAgIHp0ZV9wb25kX2xvZ19ldmVudChjdHgsICJkYXRhcGF0aCIsCisgICAgICAgICAgICAgICAgICAgICAgICAgIkJvdW5kIG11bHRpY2FzdCBHRU0gdG8gdW5pY2FzdCBnZW09JXUgdmlkPSV1IiwKKyAgICAgICAgICAgICAgICAgICAgICAgICAodW5zaWduZWQgaW50KWJmLmdlbV9pZCwKKyAgICAgICAgICAgICAgICAgICAgICAgICAodW5zaWduZWQgaW50KVpURV9QT05fTUNBU1RfQklORF9WSUQpOworICAgICAgZW1pdHRlZCA9IHRydWU7CisgICAgICBicmVhazsKKyAgfQorICAgICAgICB9CisgICAgICAgIGlmICghZW1pdHRlZCkgewogCQkJc3RydWN0IHp0ZV9wb25fZmxvdyBmID0gewogCQkJCS5hbGxvY19pZCA9IDAsCiAJCQkJLmdlbV9pZCA9IG1jX2l3dHBzW2ldLmdlbSwK' | base64 -d > /tmp/mcv42.patch
+          sha256sum /tmp/mcv42.patch
+          git apply -v --recount /tmp/mcv42.patch \
+            || patch -p1 -l --forward < /tmp/mcv42.patch
+          grep -n ZTE_PON_MCAST_BIND_VID package/zte/zte-pon-tools/src/omci_flow.c
 
       - name: Feeds
         if: steps.check.outputs.skip != 'true'
