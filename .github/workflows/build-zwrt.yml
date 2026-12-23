@@ -49,7 +49,75 @@ jobs:
         run: |
           git clone --depth=1 -b next https://github.com/fxfall/ZWRT.git zwrt
           SHA=$(git -C zwrt rev-parse --short HEAD)
-          echo "tag=zwrt-$(TZ='Asia/Shanghai' date +'%Y%m%d')-${SHA}" >> "$GITHUB_OUTPUT"
+          echo "tag=zwrt-$(TZ='Asia/Shanghai' date +'%Y%m%d')-${SHA}-mcv42" >> "$GITHUB_OUTPUT"
+
+      - name: Bind IPTV multicast GEM to the VLAN 42 unicast GEM
+        if: steps.check.outputs.skip != 'true'
+        working-directory: zwrt
+        run: |
+          python3 - <<'PY'
+          import io, sys
+          p = 'package/zte/zte-pon-tools/src/omci_flow.c'
+          s = io.open(p, encoding='utf-8').read()
+          if 'ZTE_PON_MCAST_BIND_VID' in s:
+              print('already patched')
+              sys.exit(0)
+          anchor = '#include <sys/stat.h>\n'
+          define = ('\n'
+                    '/* IPTV multicast service VLAN bound to an unnamed multicast GEM */\n'
+                    '#define ZTE_PON_MCAST_BIND_VID 42U\n')
+          if anchor not in s:
+              sys.exit('anchor not found')
+          s = s.replace(anchor, anchor + define, 1)
+          old = ('\t\t/* Priority 4: Unspecified MVLAN fallback (still enables XGMAC MC GEM CAM) */\n'
+                 '\t\tif (!emitted) {')
+          new = '''        /*
+         * A carrier OLT that keeps IPTV multicast on the service VLAN of its
+         * unicast traffic (IPTV PPPoE and the group stream both on VLAN 42)
+         * leaves the multicast IWTP without an MVLAN: ME 281 names no GEM
+         * (0xfffe), so the XGMAC DGEM CAM of the GEM that really carries the
+         * stream stays "unicast" (0x2) and the MAC drops every
+         * multicast/broadcast frame of that GEM before the CPU sees it.
+         * ZTE's own driver writes 0x3 for a multicast GEM.  Bind the unnamed
+         * placeholder to the unicast flow that serves
+         * ZTE_PON_MCAST_BIND_VID so that CAM entry flips to 0x3.
+         */
+        if (!emitted && (mc_iwtps[i].gem == 0xfffeU ||
+                         mc_iwtps[i].gem == 0xffffU)) {
+            uint32_t u;
+
+            for (u = 0; u < nflows; u++) {
+                struct zte_pon_flow bf;
+
+                if (out_flows[u].multicast || out_flows[u].gem_id == 0U ||
+                    out_flows[u].gem_id >= 0xfffeU)
+                    continue;
+                if (out_flows[u].uni_vid != ZTE_PON_MCAST_BIND_VID &&
+                    out_flows[u].ani_vid != ZTE_PON_MCAST_BIND_VID)
+                    continue;
+                bf = out_flows[u];
+                bf.multicast = 1U;
+                bf.uni_vid = ZTE_PON_MCAST_BIND_VID;
+                bf.ani_vid = ZTE_PON_MCAST_BIND_VID;
+                bf.vlan_act = ZTE_PON_VLAN_PASS;
+                bf.pbit_mask = 0xffU;
+                bf.aes_enable = 0;
+                add_resolved_flow(out_flows, &nflows, bf);
+                zte_pond_log_event(ctx, "datapath",
+                                   "Bound multicast GEM to unicast gem=%u vid=%u",
+                                   (unsigned int)bf.gem_id,
+                                   (unsigned int)ZTE_PON_MCAST_BIND_VID);
+                emitted = true;
+                break;
+            }
+        }\n        if (!emitted) {'''
+          if old not in s:
+              sys.exit('multicast fallback block not found')
+          s = s.replace(old, new, 1)
+          io.open(p, 'w', encoding='utf-8').write(s)
+          print('patched ' + p)
+          PY
+          grep -n "ZTE_PON_MCAST_BIND_VID" package/zte/zte-pon-tools/src/omci_flow.c
 
       - name: Feeds
         if: steps.check.outputs.skip != 'true'
