@@ -147,3 +147,5 @@ jobs:
         with:
           tag_name: ${{ steps.zwrt.outputs.tag }}
           files: release/*
+
+# rebuild trigger 2026-12-24: iptv packages built into image
