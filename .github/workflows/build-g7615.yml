@@ -32,6 +32,54 @@ jobs:
           echo "tag=zwrt-$(TZ='Asia/Shanghai' date +'%Y%m%d')-${SHA}-g7615" >> "$GITHUB_OUTPUT"
           echo "upstream next = $SHA"
 
+      - name: Patch native multicast offload (CPU-only group + normal RX path for CPU copy)
+        run: |
+          echo 'IyEvdXNyL2Jpbi9lbnYgcHl0aG9uMwoiIiJQYXRjaCBaV1JUJ3MgbmF0aXZlIEwyIG11bHRpY2FzdCBvZmZsb2FkIHBhdGNoIHNvIHRoYXQ6CiAxKSBhIGdyb3VwIHdob3NlIG9ubHkgbWVtYmVyIGlzIHRoZSBDUFUgaXMgc3RpbGwgb2ZmbG9hZGVkIChDUFUgcG9ydCAxNSBhcwogICAgdGhlIHNpbmdsZSB0YXJnZXQpIGluc3RlYWQgb2YgYmVpbmcgZHJvcHBlZCBhcyBza2lwcGVkX3RvcG87CiAyKSB3aGVuIHN1Y2ggYSBDUFUgY29weSBoYXMgbm8gInNvZnQiIG1lbWJlciwgdGhlIGZyYW1lIGlzIGxlZnQgb24gdGhlCiAgICBub3JtYWwgUlggcGF0aCBpbnN0ZWFkIG9mIGJlaW5nIGNvbnN1bWVkIGJ5IHRoZSBkcml2ZXIsIHNvIGEgbG9jYWwgSUdNUAogICAgcHJveHkgLyBVRFAgcmVhZGVyIG9uIHBvbi48dmlkPiBhY3R1YWxseSByZWNlaXZlcyBpdC4KUnVuIGluc2lkZSB0aGUgWldSVCB0cmVlIChkZWZhdWx0IC4vendydCkuCiIiIgppbXBvcnQgb3MKaW1wb3J0IHJlCmltcG9ydCBzeXMKaW1wb3J0IGhhc2hsaWIKClJPT1QgPSBzeXMuYXJndlsxXSBpZiBsZW4oc3lzLmFyZ3YpID4gMSBlbHNlICd6d3J0JwpNQVJLID0gYiduYXRpdmUgTDIgYnJpZGdlIG11bHRpY2FzdCBOUFUgb2ZmbG9hZCcKTkVFRExFID0gYid6eDI3OTEzMy1tY2FzdC5oJwoKUjFfT0xEID0gKGIiK1x0YXRvbWljNjRfaW5jKCZ6eDI3OTEzM19tY2FzdF9yeF9oaXRzKTtcbiIKICAgICAgICAgIGIiK1x0Zm9yIChpID0gMDsgaSA8IGhpdC0+c29mdF9jb3VudDsgaSsrKSB7IikKUjFfTkVXID0gKGIiK1x0YXRvbWljNjRfaW5jKCZ6eDI3OTEzM19tY2FzdF9yeF9oaXRzKTtcbiIKICAgICAgICAgIGIiK1x0LypcbiIKICAgICAgICAgIGIiK1x0ICogTm8gc29mdCBtZW1iZXI6IGxlYXZlIHRoZSBmcmFtZSBvbiB0aGUgbm9ybWFsIFJYIHBhdGggc28gYVxuIgogICAgICAgICAgYiIrXHQgKiBsb2NhbCBJR01QIHByb3h5IG9yIFVEUCByZWFkZXIgb24gdGhpcyBkZXZpY2UgZ2V0cyBpdCB0b28uXG4iCiAgICAgICAgICBiIitcdCAqL1xuIgogICAgICAgICAgYiIrXHRpZiAoIWhpdC0+c29mdF9jb3VudCkge1xuIgogICAgICAgICAgYiIrXHRcdHJjdV9yZWFkX3VubG9jaygpO1xuIgogICAgICAgICAgYiIrXHRcdHJldHVybiBmYWxzZTtcbiIKICAgICAgICAgIGIiK1x0fVxuIgogICAgICAgICAgYiIrXHRmb3IgKGkgPSAwOyBpIDwgaGl0LT5zb2Z0X2NvdW50OyBpKyspIHsiKQoKUjJfT0xEID0gKGIiK1x0XHRcdGlmICghZGlyZWN0X3J4IHx8ICFjYW5kLnBvcnRfY291bnQgfHxcbiIKICAgICAgICAgIGIiK1x0XHRcdCAgICBjYW5kLnBvcnRfY291bnQgPj0gWlgyNzkxMzNfTUNBU1RfTUFYX1BPUlRTIHx8IikKUjJfTkVXID0gKGIiK1x0XHRcdC8qIGEgQ1BVLW9ubHkgbWVtYmVyIHNldCBpcyBzdGlsbCB3b3J0aCBhbiBBQ0w6IHRoZSBDUFVcbiIKICAgICAgICAgIGIiK1x0XHRcdCAqIGNvcHkgaXMgd2hhdCBhIGxvY2FsIElHTVAgcHJveHkgbGl2ZXMgb24gKi9cbiIKICAgICAgICAgIGIiK1x0XHRcdGlmICghZGlyZWN0X3J4IHx8XG4iCiAgICAgICAgICBiIitcdFx0XHQgICAgY2FuZC5wb3J0X2NvdW50ID49IFpYMjc5MTMzX01DQVNUX01BWF9QT1JUUyB8fCIpCgpIRFIgPSByZS5jb21waWxlKHJiJ15AQCAtKFxkKykoPzosKFxkKykpPyBcKyhcZCspKD86LChcZCspKT8gQEAoLiopJCcpCgoKZGVmIGNybGYoYmxvYik6CiAgICByZXR1cm4gYmxvYi5yZXBsYWNlKGInXG4nLCBiJ1xyXG4nKQoKCmRlZiBhcHBseV9vbmNlKGJ1Ziwgb2xkLCBuZXcsIHRhZyk6CiAgICAiIiJSZXBsYWNlIGV4YWN0bHkgb25jZTsgdG9sZXJhdGUgTEYgYW5kIENSTEYgZmlsZSBlbmRpbmdzLiIiIgogICAgaWYgYnVmLmNvdW50KG9sZCkgPT0gMToKICAgICAgICBwcmludCgnICAlczogTEYgbWF0Y2gnICUgdGFnKQogICAgICAgIHJldHVybiBidWYucmVwbGFjZShvbGQsIG5ldykKICAgIG8yLCBuMiA9IGNybGYob2xkKSwgY3JsZihuZXcpCiAgICBpZiBidWYuY291bnQobzIpID09IDE6CiAgICAgICAgcHJpbnQoJyAgJXM6IENSTEYgbWF0Y2gnICUgdGFnKQogICAgICAgIHJldHVybiBidWYucmVwbGFjZShvMiwgbjIpCiAgICByYWlzZSBTeXN0ZW1FeGl0KCdGQVRBTDogJXMgcGF0dGVybiBub3QgZm91bmQgZXhhY3RseSBvbmNlIChsZj0lZCBjcmxmPSVkKScKICAgICAgICAgICAgICAgICAgICAgJSAodGFnLCBidWYuY291bnQob2xkKSwgYnVmLmNvdW50KG8yKSkpCgoKZGVmIHJlY291bnQoYnVmKToKICAgICIiIlJld3JpdGUgZXZlcnkgaHVuayBoZWFkZXIncyBsaW5lIGNvdW50cyBmcm9tIHRoZSBib2R5LiIiIgogICAgbGluZXMgPSBidWYuc3BsaXQoYidcbicpCiAgICBuID0gbGVuKGxpbmVzKQogICAgb3V0ID0gW10KICAgIGkgPSAwCiAgICBmaXhlZCA9IDAKICAgIHdoaWxlIGkgPCBuOgogICAgICAgIGxuID0gbGluZXNbaV0KICAgICAgICBtID0gSERSLm1hdGNoKGxuKQogICAgICAgIGlmIG5vdCBtOgogICAgICAgICAgICBvdXQuYXBwZW5kKGxuKQogICAgICAgICAgICBpICs9IDEKICAgICAgICAgICAgY29udGludWUKICAgICAgICBqID0gaSArIDEKICAgICAgICBvbGQgPSBuZXcgPSAwCiAgICAgICAgd2hpbGUgaiA8IG4gYW5kIG5vdCBhd2FpdF9uZXh0X2hlYWRlcihsaW5lc1tqXSk6CiAgICAgICAgICAgIGwgPSBsaW5lc1tqXQogICAgICAgICAgICBpZiBsLnN0YXJ0c3dpdGgoYictLS0nKSBvciBsLnN0YXJ0c3dpdGgoYicrKysnKToKICAgICAgICAgICAgICAgIGogKz0gMQogICAgICAgICAgICAgICAgY29udGludWUKICAgICAgICAgICAgaWYgbC5zdGFydHN3aXRoKGInLScpOgogICAgICAgICAgICAgICAgb2xkICs9IDEKICAgICAgICAgICAgZWxpZiBsLnN0YXJ0c3dpdGgoYicrJyk6CiAgICAgICAgICAgICAgICBuZXcgKz0gMQogICAgICAgICAgICBlbGlmIGwuc3RhcnRzd2l0aChiJyAnKToKICAgICAgICAgICAgICAgIG9sZCArPSAxCiAgICAgICAgICAgICAgICBuZXcgKz0gMQogICAgICAgICAgICBqICs9IDEKICAgICAgICBhLCBjLCB0YWlsID0gaW50KG0uZ3JvdXAoMSkpLCBpbnQobS5ncm91cCgzKSksIG0uZ3JvdXAoNSkKICAgICAgICBoZHIgPSBiJ0BAIC0lZCwlZCArJWQsJWQgQEAnICUgKGEsIG9sZCwgYywgbmV3KSArIHRhaWwKICAgICAgICBpZiBoZHIgIT0gbG46CiAgICAgICAgICAgIHByaW50KCcgIGh1bmsgJXIgLT4gJXInICUgKGxuLCBoZHIpKQogICAgICAgICAgICBmaXhlZCArPSAxCiAgICAgICAgb3V0LmFwcGVuZChoZHIpCiAgICAgICAgZm9yIGsgaW4gcmFuZ2UoaSArIDEsIGopOgogICAgICAgICAgICBvdXQuYXBwZW5kKGxpbmVzW2tdKQogICAgICAgIGkgPSBqCiAgICByZXR1cm4gYidcbicuam9pbihvdXQpLCBmaXhlZAoKCmRlZiBhd2FpdF9uZXh0X2hlYWRlcihsaW5lKToKICAgIHJldHVybiBsaW5lLnN0YXJ0c3dpdGgoYidAQCAtJykgb3IgbGluZS5zdGFydHN3aXRoKGInZGlmZiAtLWdpdCAnKQoKCmNhbmRzID0gW10KZm9yIGRpcnBhdGgsIGRpcm5hbWVzLCBmaWxlbmFtZXMgaW4gb3Mud2FsayhST09UKToKICAgIGRpcm5hbWVzWzpdID0gW2QgZm9yIGQgaW4gZGlybmFtZXMgaWYgZCAhPSAnLmdpdCddCiAgICBmb3IgZm4gaW4gZmlsZW5hbWVzOgogICAgICAgIGlmIG5vdCBmbi5lbmRzd2l0aCgnLnBhdGNoJyk6CiAgICAgICAgICAgIGNvbnRpbnVlCiAgICAgICAgcCA9IG9zLnBhdGguam9pbihkaXJwYXRoLCBmbikKICAgICAgICB0cnk6CiAgICAgICAgICAgIHdpdGggb3BlbihwLCAncmInKSBhcyBmaDoKICAgICAgICAgICAgICAgIGhlYWQgPSBmaC5yZWFkKCkKICAgICAgICBleGNlcHQgT1NFcnJvcjoKICAgICAgICAgICAgY29udGludWUKICAgICAgICBpZiBNQVJLIGluIGhlYWQgYW5kIE5FRURMRSBpbiBoZWFkOgogICAgICAgICAgICBjYW5kcy5hcHBlbmQocCkKCnByaW50KCdjYW5kaWRhdGVzOiAlcicgJSBjYW5kcykKaWYgbGVuKGNhbmRzKSAhPSAxOgogICAgcmFpc2UgU3lzdGVtRXhpdCgnRkFUQUw6IGV4cGVjdGVkIGV4YWN0bHkgMSBtdWx0aWNhc3Qgb2ZmbG9hZCBwYXRjaCwgZ290ICVkJwogICAgICAgICAgICAgICAgICAgICAlIGxlbihjYW5kcykpCgpwYXRoID0gY2FuZHNbMF0Kd2l0aCBvcGVuKHBhdGgsICdyYicpIGFzIGZoOgogICAgYnVmID0gZmgucmVhZCgpCnByaW50KCdiZWZvcmU6ICVkIGJ5dGVzIHNoYTI1Nj0lcycgJSAobGVuKGJ1ZiksIGhhc2hsaWIuc2hhMjU2KGJ1ZikuaGV4ZGlnZXN0KCkpKQoKYnVmID0gYXBwbHlfb25jZShidWYsIFIxX09MRCwgUjFfTkVXLCAncngtY3B1LWNvcHknKQpidWYgPSBhcHBseV9vbmNlKGJ1ZiwgUjJfT0xELCBSMl9ORVcsICdjcHUtb25seS1ncm91cCcpCmJ1ZiwgZml4ZWQgPSByZWNvdW50KGJ1ZikKCndpdGggb3BlbihwYXRoLCAnd2InKSBhcyBmaDoKICAgIGZoLndyaXRlKGJ1ZikKcHJpbnQoJ2FmdGVyOiAlZCBieXRlcyAoJWQgaHVuayBoZWFkZXIocykgcmVjb3VudGVkKSBzaGEyNTY9JXMnCiAgICAgICUgKGxlbihidWYpLCBmaXhlZCwgaGFzaGxpYi5zaGEyNTYoYnVmKS5oZXhkaWdlc3QoKSkpCgp0eHQgPSBidWYuc3BsaXQoYidcbicpCmZvciBpLCBsIGluIGVudW1lcmF0ZSh0eHQpOgogICAgaWYgYidDUFUtb25seSBtZW1iZXIgc2V0JyBpbiBsOgogICAgICAgIHByaW50KCcgIGxpbmUgJWQ6ICVzJyAlIChpICsgMSwgbC5kZWNvZGUoJ3V0Zi04JywgJ3JlcGxhY2UnKSkpCiAgICBpZiBiJ05vIHNvZnQgbWVtYmVyJyBpbiBsOgogICAgICAgIHByaW50KCcgIGxpbmUgJWQ6ICVzJyAlIChpICsgMSwgbC5kZWNvZGUoJ3V0Zi04JywgJ3JlcGxhY2UnKSkpCnByaW50KCdPSycpCg==' | base64 -d > /tmp/mcast_cpu_patch.py
+          sha256sum /tmp/mcast_cpu_patch.py
+          python3 /tmp/mcast_cpu_patch.py zwrt
+          # 自证：两处改动都在被改的 740 补丁里
+          f=$(grep -rl 'native L2 bridge multicast NPU offload' --include='*.patch' zwrt | head -1)
+          echo "patched file: $f"
+          grep -n 'CPU-only member set' "$f"
+          grep -n 'No soft member' "$f"
+          grep -c '^@@ -' "$f"
+
+      - name: Patch G7615 DTS wifi eeprom-file
+        run: |
+          python3 - <<'PY'
+          import sys
+          p='zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279132-zte-g7615.dts'
+          s=open(p).read()
+          old='&pcie0 {\n\tstatus = "okay";\n};\n'
+          new='''&pcie0 {
+          \tstatus = "okay";
+
+          \tpcie@0,0 {
+          \t\tdevice_type = "pci";
+          \t\treg = <0x0000 0 0 0 0>;
+          \t\t#address-cells = <3>;
+          \t\t#size-cells = <2>;
+          \t\tranges;
+
+          \t\twifi@0,0 {
+          \t\t\tcompatible = "mediatek,mt76";
+          \t\t\treg = <0x0000 0 0 0 0>;
+          \t\t\t/* MT7916 primary endpoint (0000:01:00.0, 14c3:7906);
+          \t\t\t * staged in preinit by 86_zte_wlan_caldata from JFFS2
+          \t\t\t * "wlan" partition. Falls back to eFuse/default if missing.
+          \t\t\t */
+          \t\t\tmediatek,eeprom-file = "mediatek/mt7916_eeprom.bin";
+          \t\t};
+          \t};
+          };
+          '''
+          if s.count(old)!=1:
+              sys.exit('FATAL: pcie0 anchor not found exactly once (count=%d)' % s.count(old))
+          open(p,'w').write(s.replace(old,new))
+          print('dts patched')
+          PY
+          grep -n -A14 'eeprom-file' zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279132-zte-g7615.dts
+
       - name: Feeds
         working-directory: zwrt
         run: |
@@ -40,12 +88,7 @@ jobs:
 
       - name: Configure
         run: |
-          {
-            echo 'CONFIG_TARGET_zte=y'
-            echo 'CONFIG_TARGET_zte_zx279133=y'
-            echo 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615=y'
-            echo 'CONFIG_TARGET_ROOTFS_INITRAMFS=y'
-          } > zwrt/.config
+          cp configs/my-g7615.config zwrt/.config
           cd zwrt && make defconfig
 
       - name: Report optional package selection
@@ -91,6 +134,8 @@ jobs:
             if ls bin/targets/zte/zx279133/*${bad}* >/dev/null 2>&1; then echo "ERROR: found $bad image, wrong device" && exit 1; fi
           done
           echo "device check passed: zte_g7615 (ZXHN G7615 V1 / ZX279132)"
+          grep -q 'CONFIG_PACKAGE_luci-app-zte-iptv=y' .config && echo "iptv plugin: selected"
+          grep -q 'CONFIG_PACKAGE_zte-iptv-omcproxy=y' .config && echo "iptv omcproxy: selected"
 
       - name: Collect artifacts
         run: |
