@@ -1,0 +1,118 @@
+name: Build ZWRT G7615
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: build-zwrt-g7615
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
+          df -h
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler dwarves file flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev libtool libyaml-dev lld llvm ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply python3-docutils python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo time uglifyjs upx-ucl unzip wget xmlto xsltproc xxd zlib1g-dev zstd
+
+      - name: Clone ZWRT
+        id: zwrt
+        run: |
+          git clone --depth=1 -b next https://github.com/fxfall/ZWRT.git zwrt
+          SHA=$(git -C zwrt rev-parse --short HEAD)
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "tag=zwrt-$(TZ='Asia/Shanghai' date +'%Y%m%d')-${SHA}-g7615" >> "$GITHUB_OUTPUT"
+          echo "upstream next = $SHA"
+
+      - name: Feeds
+        working-directory: zwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Configure
+        run: |
+          {
+            echo 'CONFIG_TARGET_zte=y'
+            echo 'CONFIG_TARGET_zte_zx279133=y'
+            echo 'CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615=y'
+            echo 'CONFIG_TARGET_ROOTFS_INITRAMFS=y'
+          } > zwrt/.config
+          cd zwrt && make defconfig
+
+      - name: Report optional package selection
+        run: |
+          cd zwrt
+          echo "===== 机型相关开关 ====="
+          grep -E "CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615=|CONFIG_TARGET_ROOTFS_INITRAMFS=" .config
+          echo "===== 可选包选中情况 ====="
+          for p in dae mcfast lxc liblxc luci-app-lxc luci-app-prism kmod-nft-socket kmod-nft-tproxy kmod-sched-bpf libbpf kmod-g7615-fttr; do
+            line=$(grep -E "^CONFIG_PACKAGE_${p}=" .config || true)
+            if [ -z "$line" ]; then echo "  [未选中] $p"; else echo "  $line"; fi
+          done
+          echo "===== BPF 相关内核开关 ====="
+          grep -E "^CONFIG_KERNEL_(DEBUG_INFO|DEBUG_INFO_BTF|BPF_EVENTS)" .config || echo "  (无)"
+
+      - name: Download sources
+        working-directory: zwrt
+        run: make download -j$(nproc)
+
+      - name: Build firmware
+        working-directory: zwrt
+        run: make -j$(nproc) || make -j1 V=s
+
+      - name: Rebuild optional packages with logs
+        continue-on-error: true
+        run: |
+          LOG="$GITHUB_WORKSPACE/opt-build.log"
+          : > "$LOG"
+          cd zwrt
+          for p in luci-app-prism kmod-nft-socket kmod-nft-tproxy dae mcfast luci-app-lxc; do
+            echo "========== $p ==========" >> "$LOG"
+            make package/$p/compile V=s -j1 >> "$LOG" 2>&1 || echo "[FAILED] $p" >> "$LOG"
+          done
+          tail -n 40 "$LOG"
+
+      - name: Assert built device is zte_g7615
+        run: |
+          cd zwrt
+          ls -l bin/targets/zte/zx279133/
+          ls -l bin/targets/zte/zx279133/*zte_g7615*sysupgrade.bin
+          ls -l bin/targets/zte/zx279133/*zte_g7615*initramfs.itb
+          for bad in f7615uv3b g7615v2 g7615av5 g7615a g301; do
+            if ls bin/targets/zte/zx279133/*${bad}* >/dev/null 2>&1; then echo "ERROR: found $bad image, wrong device" && exit 1; fi
+          done
+          echo "device check passed: zte_g7615 (ZXHN G7615 V1 / ZX279132)"
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p release
+          find zwrt/bin/targets/zte/zx279133 -maxdepth 1 -type f -exec cp -v {} release/ \;
+          find zwrt/bin/targets/zte/zx279133/kmods -type f -name '*.apk' -exec cp -v {} release/ \; || true
+          find zwrt/bin/packages -name '*.apk' -exec cp -v {} release/ \;
+          cp "$GITHUB_WORKSPACE/opt-build.log" release/opt-build.log 2>/dev/null || true
+          ls -lh release/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zwrt-g7615
+          path: release/*
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.zwrt.outputs.tag }}
+          name: ${{ steps.zwrt.outputs.tag }}
+          body: |
+            ZTE ZXHN G7615 V1 (ZX279132) build from fxfall/ZWRT next ${{ steps.zwrt.outputs.sha }}
+            initramfs.itb: TTL/TFTP memory-boot (conf@132SG 64-bit FIT), works under stock U-Boot
+            squashfs-sysupgrade.bin: only after flashing Syzygy M6.16-OPEN U-Boot
+          files: release/*
