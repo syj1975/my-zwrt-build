@@ -64,6 +64,33 @@ jobs:
           grep -n 'No soft member' "$f"
           grep -c '^@@ -' "$f"
 
+      # F7615UV3b 没有下行光口（板级说明里写明 downstream mini-OLT 未适配），
+      # 从猫/EasyMesh 用的 prplmesh 包一律不进镜像：去掉板级 profile 里的引用。
+      - name: Drop prplmesh packages (no downstream OLT / no FTTR slave)
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          f=zwrt/target/linux/zte/image/boards/community/zte_f7615uv3b.mk
+          python3 - "$f" <<'PY'
+          import re, sys
+          p = sys.argv[1]
+          s = open(p).read()
+          old = '\t$(ZTE_WIFI_MESH_PACKAGES)\n'
+          if old in s:
+              s = s.replace(old, '')
+              # 去掉末行后，上一行行尾的反斜杠会把 SUPPORTED_DEVICES 吞进 DEVICE_PACKAGES
+              s = re.sub(r'\\\n  SUPPORTED_DEVICES', '\n  SUPPORTED_DEVICES', s)
+              open(p, 'w').write(s)
+              print('dropped $(ZTE_WIFI_MESH_PACKAGES) from ' + p)
+          elif 'ZTE_WIFI_MESH_PACKAGES' in s:
+              sys.exit('FATAL: mesh package reference present but in an unexpected form')
+          else:
+              print('mesh package reference already absent, skip')
+          PY
+          if grep -n 'ZTE_WIFI_MESH_PACKAGES' "$f"; then
+            echo 'ERROR: board profile still references mesh packages'; exit 1
+          fi
+          grep -n -A6 'DEVICE_PACKAGES' "$f"
+
       - name: Feeds
         if: steps.check.outputs.skip != 'true'
         working-directory: zwrt
@@ -122,6 +149,10 @@ jobs:
         if: steps.check.outputs.skip != 'true'
         run: |
           mkdir -p release
+          # 从猫/EasyMesh 防呆：镜像里不应再出现 prplmesh
+          if find zwrt/bin -name 'prplmesh*.apk' | grep -q .; then
+            echo "ERROR: prplmesh 包仍在构建产物里（本机型无从猫/下行光口）"; find zwrt/bin -name 'prplmesh*.apk'; exit 1
+          fi
           # 机型防呆：只允许 F7615UV3b 产物；出现 G7615 / G7615V2 立即失败
           if ls zwrt/bin/targets/zte/zx279133/*zte_g7615* >/dev/null 2>&1 || ls zwrt/bin/targets/zte/zx279133/*g7615v2* >/dev/null 2>&1; then
             echo "ERROR: 产物里出现 G7615 系列镜像，本工作流目标只有 F7615UV3b"; exit 1
