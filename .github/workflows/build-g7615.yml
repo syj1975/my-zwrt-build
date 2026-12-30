@@ -50,6 +50,9 @@ jobs:
           import sys
           p='zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279132-zte-g7615.dts'
           s=open(p).read()
+          if 'mediatek,eeprom-file' in s:
+              print('upstream DTS already carries mediatek,eeprom-file, skip patch')
+              sys.exit(0)
           old='&pcie0 {\n\tstatus = "okay";\n};\n'
           new='''&pcie0 {
           \tstatus = "okay";
