@@ -35,6 +35,27 @@ jobs:
           echo "branch=$UPB" >> "$GITHUB_OUTPUT"
           echo "tag=zwrt-$(TZ='Asia/Shanghai' date +'%Y%m%d')-${SHA}-g7615" >> "$GITHUB_OUTPUT"
           echo "upstream $UPB = $SHA"
+          # 上游会按子目标重排设备定义（2026-12-31 c30d785 把 zte_g7615 从无条件定义
+          # 挪进 ifeq ($(SUBTARGET),zx279132) 段），这里按上游树自动判定 G7615 所在子目标
+          SUB=$(python3 - <<'PY'
+          import re
+          cur = None
+          for ln in open('zwrt/target/linux/zte/image/pon-onus.mk', encoding='utf-8', errors='replace'):
+              m = re.match(r'\s*ifeq\s*\(\$\(SUBTARGET\),\s*([A-Za-z0-9_]+)\s*\)', ln)
+              if m:
+                  cur = m.group(1)
+                  continue
+              if re.match(r'\s*endif\b', ln):
+                  cur = None
+                  continue
+              if re.match(r'\s*define Device/zte_g7615\s*$', ln):
+                  print(cur or '')
+                  break
+          PY
+          )
+          if [ -z "$SUB" ]; then echo "FATAL: 无法判定 zte_g7615 所在子目标（上游设备定义结构又变了）"; exit 1; fi
+          echo "subtarget=$SUB" >> "$GITHUB_OUTPUT"
+          echo "zte_g7615 所在子目标：$SUB"
 
       # 注意：G7615 有下行光口（FTTR 母机形态），从猫相关的 prplmesh /
       # prplmesh-helper 必须保留在镜像里。build-zwrt.yml 里那套「删掉
@@ -108,14 +129,24 @@ jobs:
 
       - name: Configure
         run: |
-          cp configs/my-g7615.config zwrt/.config
+          # G7615 所在的子目标随上游树变化，配置里的 target 行按检测结果替换
+          sed -e "s/^CONFIG_TARGET_zte_zx27913[23]=.*/CONFIG_TARGET_zte_${{ steps.zwrt.outputs.subtarget }}=y/" \
+              -e "s/^CONFIG_TARGET_zte_zx27913[23]_DEVICE_zte_g7615=.*/CONFIG_TARGET_zte_${{ steps.zwrt.outputs.subtarget }}_DEVICE_zte_g7615=y/" \
+              configs/my-g7615.config > zwrt/.config
+          grep -E '^CONFIG_TARGET_zte' zwrt/.config
           cd zwrt && make defconfig
+          if ! grep -qE "^CONFIG_TARGET_zte_.*DEVICE_zte_g7615=y" .config; then
+            echo "FATAL: defconfig 后 zte_g7615 设备选择丢失，停止编译（不要白跑一个多小时）"
+            grep -E '^CONFIG_TARGET_zte' .config || true
+            exit 1
+          fi
+          grep -E '^CONFIG_TARGET_zte_.*DEVICE_zte_g7615=y' .config
 
       - name: Report optional package selection
         run: |
           cd zwrt
           echo "===== 机型相关开关 ====="
-          grep -E "CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615=|CONFIG_TARGET_ROOTFS_INITRAMFS=" .config
+          grep -E "CONFIG_TARGET_zte_${{ steps.zwrt.outputs.subtarget }}_DEVICE_zte_g7615=|CONFIG_TARGET_ROOTFS_INITRAMFS=" .config
           echo "===== 可选包选中情况 ====="
           for p in dae mcfast lxc liblxc luci-app-lxc luci-app-prism kmod-nft-socket kmod-nft-tproxy kmod-sched-bpf libbpf kmod-g7615-fttr; do
             line=$(grep -E "^CONFIG_PACKAGE_${p}=" .config || true)
@@ -147,11 +178,13 @@ jobs:
       - name: Assert built device is zte_g7615
         run: |
           cd zwrt
-          ls -l bin/targets/zte/zx279133/
-          ls -l bin/targets/zte/zx279133/*zte_g7615*sysupgrade.bin
-          ls -l bin/targets/zte/zx279133/*zte_g7615*initramfs.itb
+          D="bin/targets/zte/${{ steps.zwrt.outputs.subtarget }}"
+          echo "产物目录：$D"
+          ls -l "$D/"
+          ls -l "$D"/*zte_g7615*sysupgrade.bin
+          ls -l "$D"/*zte_g7615*initramfs.itb
           for bad in f7615uv3b g7615v2 g7615av5 g7615a g301; do
-            if ls bin/targets/zte/zx279133/*${bad}* >/dev/null 2>&1; then echo "ERROR: found $bad image, wrong device" && exit 1; fi
+            if ls "$D"/*${bad}* >/dev/null 2>&1; then echo "ERROR: found $bad image, wrong device" && exit 1; fi
           done
           echo "device check passed: zte_g7615 (ZXHN G7615 V1 / ZX279132)"
           grep -q 'CONFIG_PACKAGE_luci-app-zte-iptv=y' .config && echo "iptv plugin: selected"
@@ -160,8 +193,8 @@ jobs:
       - name: Collect artifacts
         run: |
           mkdir -p release
-          find zwrt/bin/targets/zte/zx279133 -maxdepth 1 -type f -exec cp -v {} release/ \;
-          find zwrt/bin/targets/zte/zx279133/kmods -type f -name '*.apk' -exec cp -v {} release/ \; || true
+          find zwrt/bin/targets/zte/${{ steps.zwrt.outputs.subtarget }} -maxdepth 1 -type f -exec cp -v {} release/ \;
+          find zwrt/bin/targets/zte/${{ steps.zwrt.outputs.subtarget }}/kmods -type f -name '*.apk' -exec cp -v {} release/ \; || true
           find zwrt/bin/packages -name '*.apk' -exec cp -v {} release/ \;
           cp "$GITHUB_WORKSPACE/opt-build.log" release/opt-build.log 2>/dev/null || true
           ls -lh release/
